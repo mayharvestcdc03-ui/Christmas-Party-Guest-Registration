@@ -711,8 +711,8 @@ function persistStorage() {
 }
 
 // Supabase Cloud Sync Configuration
-const SUPABASE_URL = 'https://svquyjpguhrmhzbgynsw.supabase.co';
-const SUPABASE_KEY = 'sb_publishable_J6udCVSr_aA2_LYp5QcSGQ_hMFu_wMA';
+const SUPABASE_URL = 'https://zzwouavtmikgcjbgxuxm.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_pdOL4bc_XIcdef9_RFGnsQ_LZsi9SBF';
 let supabaseClient = null;
 try {
   if (window.supabase && window.supabase.createClient) {
@@ -723,6 +723,7 @@ try {
 
 // Background sync with cloud server across different PCs & devices
 let lastServerUpdated = 0;
+let lastServerUpdatedAt = '';
 let isSyncing = false;
 
 function applyRemoteData(data) {
@@ -760,19 +761,32 @@ function applyRemoteData(data) {
   }
 }
 
-async function serverSync() {
+async function serverSync(forceFull = false) {
   if (isSyncing) return;
   isSyncing = true;
 
   // 1. Try Supabase Cloud Database first
   if (supabaseClient) {
     try {
+      if (!forceFull && lastServerUpdatedAt) {
+        const { data: meta, error: metaErr } = await supabaseClient
+          .from('party_sync')
+          .select('updated_at')
+          .eq('room', 'guests')
+          .single();
+        if (!metaErr && meta && meta.updated_at === lastServerUpdatedAt) {
+          updateSyncTags('● cloud sync');
+          isSyncing = false;
+          return;
+        }
+      }
       const { data, error } = await supabaseClient
         .from('party_sync')
-        .select('data')
+        .select('data, updated_at')
         .eq('room', 'guests')
         .single();
       if (!error && data && data.data) {
+        if (data.updated_at) lastServerUpdatedAt = data.updated_at;
         applyRemoteData(data.data);
         updateSyncTags('● cloud sync');
         isSyncing = false;
@@ -798,8 +812,14 @@ async function serverSync() {
   updateSyncTags('● offline');
 }
 
-// Automatically poll cloud server every 2 seconds on all connected PCs and devices
-setInterval(serverSync, 2000);
+// Initial sync + lightweight fallback polling every 15s (Realtime handles instant updates)
+serverSync(true);
+setInterval(() => {
+  if (!document.hidden) serverSync(false);
+}, 15000);
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) serverSync(false);
+});
 
 // Realtime Listener for instant updates
 if (supabaseClient) {
@@ -808,6 +828,7 @@ if (supabaseClient) {
       .channel('realtime_guests')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'party_sync', filter: 'room=eq.guests' }, payload => {
         if (payload.new && payload.new.data) {
+          if (payload.new.updated_at) lastServerUpdatedAt = payload.new.updated_at;
           applyRemoteData(payload.new.data);
           updateSyncTags('● cloud sync');
         }
@@ -834,11 +855,13 @@ async function serverPush(liveState) {
   // Push to Supabase Cloud DB
   if (supabaseClient) {
     try {
-      await supabaseClient.from('party_sync').upsert({
+      const nowIso = new Date().toISOString();
+      const { error } = await supabaseClient.from('party_sync').upsert({
         room: 'guests',
         data: payload,
-        updated_at: new Date().toISOString()
+        updated_at: nowIso
       });
+      if (!error) lastServerUpdatedAt = nowIso;
       updateSyncTags('● cloud sync');
     } catch(e) {}
   }
