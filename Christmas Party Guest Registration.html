@@ -37,6 +37,7 @@ h2{margin:0 0 14px;font-size:1.15rem;font-weight:700;color:var(--tx)}
 label{display:block;font-weight:600;margin:10px 0 4px;font-size:.9rem}
 input{width:100%;padding:11px 13px;border:1px solid var(--bd);border-radius:10px;font:inherit;background:var(--bg);color:var(--tx);transition:border-color .2s}
 input:focus{outline:2px solid var(--gold);border-color:var(--gold)}
+input.pin-mask{-webkit-text-security:disc;text-security:disc}
 button{font:inherit;cursor:pointer;border:0;border-radius:10px;padding:10px 18px;background:var(--red);color:#fff;font-weight:600;transition:opacity .15s,transform .1s}
 button:active{transform:scale(.98)}
 button.sec{background:var(--soft);color:var(--tx);border:1px solid var(--bd)}
@@ -232,7 +233,7 @@ body.nodraw #v-wall button[data-a=draw]{display:none}
   <label for="lid">User ID (or leave blank)</label>
   <input id="lid" placeholder="e.g. Admin, HR, Accounting, Picker, Wall" autocomplete="off">
   <label for="lpin">Password / PIN</label>
-  <input id="lpin" type="password" placeholder="Enter password or PIN" autocomplete="off">
+  <input id="lpin" type="text" class="pin-mask" placeholder="Enter password or PIN" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true">
   <div style="margin-top:16px"><button id="lgo" style="width:100%;padding:12px">Sign in</button></div>
   <div id="lmsg"></div>
   <div style="margin-top:12px"><button class="sec" id="lpres" style="width:100%;padding:10px">👁 President view (Live Overview)</button></div>
@@ -411,25 +412,25 @@ body.nodraw #v-wall button[data-a=draw]{display:none}
       <div class="card">
         <h2>Credentials &amp; Roles Setup</h2>
         <div class="row">
-          <div><label for="sadid">Admin ID</label><input id="sadid"></div>
-          <div><label for="sadpin">Admin Password</label><input id="sadpin"></div>
+          <div><label for="sadid">Admin ID</label><input id="sadid" autocomplete="off"></div>
+          <div><label for="sadpin">Admin Password</label><input id="sadpin" autocomplete="off"></div>
         </div>
         <div class="row">
-          <div><label for="shrid">HR ID</label><input id="shrid"></div>
-          <div><label for="shrpin">HR Password</label><input id="shrpin"></div>
+          <div><label for="shrid">HR ID</label><input id="shrid" autocomplete="off"></div>
+          <div><label for="shrpin">HR Password</label><input id="shrpin" autocomplete="off"></div>
         </div>
         <div class="row">
-          <div><label for="sacctgid">Accounting ID</label><input id="sacctgid"></div>
-          <div><label for="sacctgpin">Accounting Password</label><input id="sacctgpin"></div>
+          <div><label for="sacctgid">Accounting ID</label><input id="sacctgid" autocomplete="off"></div>
+          <div><label for="sacctgpin">Accounting Password</label><input id="sacctgpin" autocomplete="off"></div>
         </div>
         <div class="row">
-          <div><label for="spid">Draw Picker ID</label><input id="spid"></div>
-          <div><label for="sppin">Draw Picker PIN</label><input id="sppin"></div>
+          <div><label for="spid">Draw Picker ID</label><input id="spid" autocomplete="off"></div>
+          <div><label for="sppin">Draw Picker PIN</label><input id="sppin" autocomplete="off"></div>
           <div><label for="spname">Draw Picker Name (Log)</label><input id="spname" placeholder="e.g. Claire, President"></div>
         </div>
         <div class="row">
-          <div><label for="swid">Video Wall ID</label><input id="swid"></div>
-          <div><label for="swpin">Video Wall PIN</label><input id="swpin"></div>
+          <div><label for="swid">Video Wall ID</label><input id="swid" autocomplete="off"></div>
+          <div><label for="swpin">Video Wall PIN</label><input id="swpin" autocomplete="off"></div>
         </div>
         <div style="margin-top:16px"><button id="ssave">Save setup</button></div>
         <div id="smsg"></div>
@@ -517,7 +518,7 @@ body.nodraw #v-wall button[data-a=draw]{display:none}
     <h2 id="mt">Admin confirmation</h2>
     <p id="mp" style="margin-top:0;color:var(--mu);font-size:.9rem"></p>
     <label for="mid">Admin ID (or leave blank)</label><input id="mid" autocomplete="off">
-    <label for="mpin">Admin PIN / Password</label><input id="mpin" type="password" autocomplete="off">
+    <label for="mpin">Admin PIN / Password</label><input id="mpin" type="text" class="pin-mask" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true">
     <div id="mmsg"></div>
     <div class="row" style="margin-top:16px">
       <button class="sec" id="mno">Cancel</button>
