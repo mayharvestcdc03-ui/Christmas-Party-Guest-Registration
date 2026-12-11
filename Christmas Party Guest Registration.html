@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Christmas Party Guest Registration &amp; Raffle</title>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🎄</text></svg>">
 <style>
 :root{
@@ -80,6 +81,11 @@ body.nodraw #v-wall button[data-a=draw]{display:none}
 #login{max-width:420px;margin:6vh auto;box-shadow:0 4px 20px rgba(0,0,0,0.08)}
 .modal{position:fixed;inset:0;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;padding:16px;z-index:20;backdrop-filter:blur(2px)}
 .modal .card{max-width:380px;width:100%;margin:0}
+.co-pills{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.co-pill{background:var(--bg);color:var(--tx);border:1px solid var(--bd);border-radius:99px;padding:6px 12px;font-size:.86rem;font-weight:600}
+.co-pill.on{background:var(--grn);color:#fff;border-color:var(--grn)}
+.co-pill small{opacity:.8;font-weight:500;margin-left:4px}
+.checkin-bar{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-top:12px;font-size:.9rem;color:var(--mu)}
 
 /* ================= LIVE VIDEO WALL STYLES ================= */
 #live-wall {
@@ -255,13 +261,46 @@ body.nodraw #v-wall button[data-a=draw]{display:none}
     <!-- Registration Tab -->
     <section id="v-reg">
       <div class="stat">
-        <div><b id="c-all">0</b><span>Registered guests</span></div>
+        <div><b id="c-all">0</b><span>Registered / Present</span></div>
+        <div><b id="c-roster">0</b><span>Master List (Invited)</span></div>
+        <div><b id="c-rem">0</b><span>Not Yet Arrived</span></div>
       </div>
+
+      <div class="card" id="checkin-card">
+        <div class="row" style="justify-content:space-between;margin-bottom:8px">
+          <h2 style="margin:0">✅ Quick Attendance Check-In (By Company)</h2>
+          <button class="sec sm hide" id="co-clear" style="flex:0 0 auto">Clear filter</button>
+        </div>
+        <div id="roster-empty" class="msg" style="margin-top:6px">No master guest list uploaded yet. Admin can upload an Excel or CSV list under <b>Setup → Master Guest List Upload</b>.</div>
+        <div id="roster-checkin" class="hide">
+          <div class="row">
+            <div>
+              <label for="co-search">Company / Affiliation</label>
+              <input id="co-search" list="co-datalist" placeholder="Type or select a company…" autocomplete="off">
+              <datalist id="co-datalist"></datalist>
+            </div>
+            <div>
+              <label for="roster-name-search">Filter by Name (optional)</label>
+              <input id="roster-name-search" placeholder="Optional: filter guest name…" autocomplete="off">
+            </div>
+          </div>
+          <div id="co-pills" class="co-pills"></div>
+          <div id="checkin-bar" class="checkin-bar"></div>
+          <div id="cmsg"></div>
+          <div class="tbl" style="margin-top:10px">
+            <table>
+              <thead><tr><th>Name</th><th>Company</th><th>Status</th><th>Action</th></tr></thead>
+              <tbody id="tb-checkin"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
       <div class="card">
-        <h2>Register a guest</h2>
+        <h2>Register a guest (Walk-in / Manual)</h2>
         <div class="row">
           <div><label for="gname">Guest Full Name *</label><input id="gname" placeholder="e.g. Juan Dela Cruz" autocomplete="off"></div>
-          <div><label for="gco">Company / Affiliation *</label><input id="gco" placeholder="e.g. May Harvest / Supplier" autocomplete="off"></div>
+          <div><label for="gco">Company / Affiliation *</label><input id="gco" list="co-datalist" placeholder="e.g. May Harvest / Supplier" autocomplete="off"></div>
         </div>
         <div style="margin-top:16px"><button id="gsave">Register guest</button></div>
         <div id="gmsg"></div>
@@ -437,6 +476,22 @@ body.nodraw #v-wall button[data-a=draw]{display:none}
       </div>
 
       <div class="card">
+        <h2>📋 Master Guest List Upload (Excel / CSV)</h2>
+        <p style="color:var(--mu);margin-top:0;font-size:.9rem">Upload a pre-registered list of guest names and companies (Excel <code>.xlsx</code>/<code>.xls</code> or <code>.csv</code>). Staff can then search by company in the Registration tab and tap <b>Confirm Attendance</b>.</p>
+        <div id="roster-summary" style="font-size:.92rem;margin-bottom:12px;color:var(--mu)"></div>
+        <label for="rosterFile">Select Excel (.xlsx, .xls) or CSV (.csv) file</label>
+        <input id="rosterFile" type="file" accept=".csv,.xlsx,.xls,text/csv,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
+        <label class="chk" style="margin-top:10px"><input type="checkbox" id="rosterReplace"> Replace existing master list (unchecked = merge and skip duplicates)</label>
+        <div class="row" style="margin-top:12px">
+          <button class="ok" id="rosterUploadBtn">📤 Upload Master List</button>
+          <button class="sec" id="rosterTplBtn">📄 Download Sample CSV</button>
+          <button class="sec" id="rosterClearBtn" style="color:var(--red)">🗑️ Clear Master List</button>
+        </div>
+        <div id="rosterMsg"></div>
+        <div id="rosterPreview" style="margin-top:10px"></div>
+      </div>
+
+      <div class="card">
         <h2>Data Management</h2>
         <div class="row">
           <button class="ok" id="exp">📥 Export guest list (CSV)</button>
@@ -554,12 +609,15 @@ const DEF = {
 
 let cfg = JSON.parse(JSON.stringify(DEF));
 let guests = [];
+let roster = [];
 let rounds = [];
 let role = null;
 let tab = 'reg';
 let soundEnabled = true;
 
 const norm = s => String(s || '').trim().toLowerCase();
+const cleanStr = s => String(s || '').trim().replace(/\s+/g, ' ');
+const guestKey = (n, c) => norm(cleanStr(n)) + '|' + norm(cleanStr(c));
 const esc = s => String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const say = (el, t, k) => { $(el).innerHTML = t ? '<div class="msg ' + (k || '') + '">' + esc(t) + '</div>' : ''; };
@@ -671,6 +729,7 @@ const API_BASE = window.location.origin.includes('onrender.com')
 
 const STORAGE_KEYS = {
   GUESTS: 'mhc_guest_reg_guests_v2',
+  ROSTER: 'mhc_guest_reg_roster_v2',
   ROUNDS: 'mhc_guest_reg_rounds_v2',
   CFG:    'mhc_guest_reg_cfg_v2'
 };
@@ -696,6 +755,11 @@ function loadStorage() {
   try {
     const sg = localStorage.getItem(STORAGE_KEYS.GUESTS);
     if (sg) guests = JSON.parse(sg);
+    const sro = localStorage.getItem(STORAGE_KEYS.ROSTER);
+    if (sro) {
+      const parsedRoster = JSON.parse(sro);
+      if (Array.isArray(parsedRoster)) roster = parsedRoster;
+    }
     const sr = localStorage.getItem(STORAGE_KEYS.ROUNDS);
     if (sr) rounds = JSON.parse(sr);
     const sc = localStorage.getItem(STORAGE_KEYS.CFG);
@@ -706,6 +770,7 @@ function loadStorage() {
 function persistStorage() {
   try {
     localStorage.setItem(STORAGE_KEYS.GUESTS, JSON.stringify(guests));
+    localStorage.setItem(STORAGE_KEYS.ROSTER, JSON.stringify(roster));
     localStorage.setItem(STORAGE_KEYS.ROUNDS, JSON.stringify(rounds));
     localStorage.setItem(STORAGE_KEYS.CFG, JSON.stringify(cfg));
   } catch(e) {}
@@ -732,14 +797,18 @@ function applyRemoteData(data) {
   const serverUpdated = data.updated || 0;
   const serverCount = data.guests.length;
   const localCount = guests.length;
+  const serverRosterCount = Array.isArray(data.roster) ? data.roster.length : roster.length;
 
-  if (serverUpdated !== lastServerUpdated || serverCount !== localCount) {
+  if (serverUpdated !== lastServerUpdated || serverCount !== localCount || serverRosterCount !== roster.length) {
     lastServerUpdated = serverUpdated;
     const map = new Map();
     guests.forEach(g => { if (g && g.id) map.set(g.id, g); });
     data.guests.forEach(g => { if (g && g.id) map.set(g.id, g); });
     guests = Array.from(map.values());
 
+    if (Array.isArray(data.roster)) {
+      roster = data.roster;
+    }
     if (Array.isArray(data.rounds) && data.rounds.length) {
       rounds = data.rounds;
     }
@@ -847,6 +916,7 @@ function updateSyncTags(label) {
 async function serverPush(liveState) {
   const payload = {
     guests,
+    roster,
     rounds,
     cfg,
     live: liveState !== undefined ? liveState : null,
@@ -938,6 +1008,14 @@ async function rremove(id) {
   return true;
 }
 
+async function saveRoster() {
+  persistStorage();
+  notifyPeers();
+  render();
+  serverPush();
+  return true;
+}
+
 /* ================== INITIALIZATION ================== */
 async function init() {
   loadStorage();
@@ -947,7 +1025,7 @@ async function init() {
   } catch(e) {}
   show();
   await serverSync();
-  if (guests.length > 0) {
+  if (guests.length > 0 || roster.length > 0) {
     serverPush();
   }
 }
@@ -1102,12 +1180,182 @@ function applyCfg() {
   }
 }
 
-/* ================== REGISTRATION ================== */
+/* ================== REGISTRATION & QUICK CHECK-IN ================== */
+let lastRosterCoKeys = '';
+
+function buildGuestKeyMap() {
+  const m = new Map();
+  guests.forEach(g => {
+    if (g && g.name && g.company) m.set(guestKey(g.name, g.company), g);
+  });
+  return m;
+}
+
+function getRosterCompanies(guestMap) {
+  const map = new Map();
+  roster.forEach(r => {
+    const co = cleanStr(r.company);
+    const k = norm(co);
+    if (!k) return;
+    if (!map.has(k)) map.set(k, { k, name: co, total: 0, present: 0 });
+    const item = map.get(k);
+    item.total++;
+    if (guestMap.has(guestKey(r.name, co))) item.present++;
+  });
+  return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function renderCheckin() {
+  const guestMap = buildGuestKeyMap();
+  const presentFromRoster = roster.filter(r => guestMap.has(guestKey(r.name, r.company))).length;
+  if ($('c-roster')) $('c-roster').textContent = roster.length;
+  if ($('c-rem')) $('c-rem').textContent = Math.max(0, roster.length - presentFromRoster);
+
+  const hasRoster = roster.length > 0;
+  if ($('roster-empty')) $('roster-empty').classList.toggle('hide', hasRoster);
+  if ($('roster-checkin')) $('roster-checkin').classList.toggle('hide', !hasRoster);
+  if (!hasRoster) {
+    if ($('co-clear')) $('co-clear').classList.add('hide');
+    if (lastRosterCoKeys !== '') {
+      lastRosterCoKeys = '';
+      if ($('co-datalist')) $('co-datalist').innerHTML = '';
+    }
+    return;
+  }
+
+  const cs = getRosterCompanies(guestMap);
+  const coKeys = cs.map(c => c.k + ':' + c.name).join('|');
+  if (coKeys !== lastRosterCoKeys) {
+    lastRosterCoKeys = coKeys;
+    if ($('co-datalist')) {
+      $('co-datalist').innerHTML = cs.map(c => '<option value="' + esc(c.name) + '">').join('');
+    }
+  }
+
+  const coQ = norm($('co-search').value);
+  const nameQ = norm($('roster-name-search').value);
+  if ($('co-clear')) $('co-clear').classList.toggle('hide', !coQ && !nameQ);
+
+  const matchingCos = coQ ? cs.filter(c => c.k.includes(coQ)) : cs;
+  const shownPills = matchingCos.slice(0, 24);
+  if ($('co-pills')) {
+    $('co-pills').innerHTML = shownPills.map(c =>
+      '<button type="button" class="co-pill' + (coQ === c.k ? ' on' : '') + '" data-co="' + esc(c.name) + '">' +
+      esc(c.name) + ' <small>(' + c.present + '/' + c.total + ')</small></button>'
+    ).join('') + (matchingCos.length > 24 ? '<span style="color:var(--mu);font-size:.82rem;align-self:center">+' + (matchingCos.length - 24) + ' more — type to filter</span>' : '');
+  }
+
+  if (!coQ && !nameQ) {
+    if ($('checkin-bar')) $('checkin-bar').textContent = 'Select or type a company above (' + cs.length + ' companies loaded).';
+    if ($('tb-checkin')) $('tb-checkin').innerHTML = '<tr><td colspan="4" style="color:var(--mu)">Type or click a company above to view its guest list and confirm attendance.</td></tr>';
+    return;
+  }
+
+  const exactCo = cs.some(c => c.k === coQ);
+  const filtered = roster.filter(r => {
+    const rCo = norm(cleanStr(r.company));
+    const coOk = !coQ || (exactCo ? rCo === coQ : rCo.includes(coQ));
+    const nameOk = !nameQ || norm(r.name).includes(nameQ);
+    return coOk && nameOk;
+  }).sort((a, b) => {
+    const aPresent = guestMap.has(guestKey(a.name, a.company)) ? 1 : 0;
+    const bPresent = guestMap.has(guestKey(b.name, b.company)) ? 1 : 0;
+    if (aPresent !== bPresent) return aPresent - bPresent;
+    return a.name.localeCompare(b.name);
+  });
+
+  const presentCount = filtered.filter(r => guestMap.has(guestKey(r.name, r.company))).length;
+  if ($('checkin-bar')) {
+    $('checkin-bar').innerHTML = '<span>Showing <b>' + filtered.length + '</b> guest' + (filtered.length === 1 ? '' : 's') +
+      ' · <b>' + presentCount + '</b> present, <b>' + (filtered.length - presentCount) + '</b> waiting</span>';
+  }
+
+  if ($('tb-checkin')) {
+    $('tb-checkin').innerHTML = filtered.map(r => {
+      const g = guestMap.get(guestKey(r.name, r.company));
+      let st, act;
+      if (!g) {
+        st = '<span class="tag n">Waiting</span>';
+        act = '<button class="ok sm" data-a="checkin" data-rid="' + esc(r.id) + '">✓ Confirm Attendance</button>';
+      } else if (g.won) {
+        st = '<span class="tag w">Winner</span>';
+        act = '<span style="color:var(--mu);font-size:.82rem">Winner</span>';
+      } else if (g.qualified) {
+        st = '<span class="tag y">Present · Qualified</span>';
+        act = '<span style="color:var(--mu);font-size:.82rem">Qualified</span>';
+      } else {
+        st = '<span class="tag y">✓ Present · ' + fmt(g.at) + '</span>';
+        act = '<button class="sec sm" data-a="uncheckin" data-gid="' + esc(g.id) + '">Undo</button>';
+      }
+      return '<tr><td><b>' + esc(r.name) + '</b></td><td>' + esc(r.company) + '</td><td>' + st + '</td><td>' + act + '</td></tr>';
+    }).join('') || '<tr><td colspan="4" style="color:var(--mu)">No matching guests found in master list.</td></tr>';
+  }
+}
+
+function renderRosterSetup() {
+  if (!$('roster-summary') || !$('rosterPreview')) return;
+  if (!roster.length) {
+    $('roster-summary').textContent = 'No master guest list uploaded yet.';
+    $('rosterPreview').innerHTML = '';
+    return;
+  }
+  const guestMap = buildGuestKeyMap();
+  const cs = getRosterCompanies(guestMap);
+  const presentTotal = roster.filter(r => guestMap.has(guestKey(r.name, r.company))).length;
+  $('roster-summary').innerHTML = '<b>' + roster.length + '</b> guests across <b>' + cs.length + '</b> companies uploaded (' + presentTotal + ' present).';
+  $('rosterPreview').innerHTML = cs.slice(0, 30).map(c =>
+    '<span class="chip">' + esc(c.name) + ' (' + c.present + '/' + c.total + ')</span>'
+  ).join('') + (cs.length > 30 ? '<span class="chip">+' + (cs.length - 30) + ' more</span>' : '');
+}
+
+$('co-search').oninput = renderCheckin;
+$('roster-name-search').oninput = renderCheckin;
+$('co-clear').onclick = () => {
+  $('co-search').value = '';
+  $('roster-name-search').value = '';
+  $('cmsg').innerHTML = '';
+  renderCheckin();
+  $('co-search').focus();
+};
+$('co-pills').onclick = e => {
+  const b = e.target.closest('button[data-co]');
+  if (!b) return;
+  $('co-search').value = norm($('co-search').value) === norm(b.dataset.co) ? '' : b.dataset.co;
+  renderCheckin();
+};
+$('tb-checkin').onclick = async e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.dataset.a === 'checkin') {
+    const r = roster.find(x => x.id === b.dataset.rid);
+    if (!r) return;
+    if (guests.some(g => guestKey(g.name, g.company) === guestKey(r.name, r.company))) {
+      return say('cmsg', r.name + ' is already marked present.', 'err');
+    }
+    const ok = await save(uid(), {
+      name: cleanStr(r.name),
+      company: cleanStr(r.company),
+      at: Date.now(),
+      qualified: false,
+      won: false,
+      fromRoster: true,
+      rosterId: r.id,
+      checkedInBy: (role || 'STAFF').toUpperCase()
+    });
+    if (ok) say('cmsg', '✅ Attendance confirmed: ' + r.name + ' (' + r.company + ')', 'good');
+  } else if (b.dataset.a === 'uncheckin') {
+    const g = guests.find(x => x.id === b.dataset.gid);
+    if (!g || g.won || g.qualified) return;
+    await remove(g.id);
+    say('cmsg', '↩️ Attendance undone: ' + g.name);
+  }
+};
+
 $('gsave').onclick = async () => {
-  const n = $('gname').value.trim().replace(/\s+/g, ' ');
-  const c = $('gco').value.trim().replace(/\s+/g, ' ');
+  const n = cleanStr($('gname').value);
+  const c = cleanStr($('gco').value);
   if (!n || !c) return say('gmsg', 'Please enter both Full Name and Company.', 'err');
-  if (guests.some(g => norm(g.name) === norm(n) && norm(g.company) === norm(c))) {
+  if (guests.some(g => guestKey(g.name, g.company) === guestKey(n, c))) {
     return say('gmsg', 'This guest is already registered.', 'err');
   }
   const ok = await save(uid(), { name: n, company: c, at: Date.now(), qualified: false, won: false });
@@ -1132,6 +1380,7 @@ function render() {
 
   const sorted = guests.slice().sort((a, b) => (b.at || 0) - (a.at || 0));
   $('c-all').textContent = guests.length;
+  renderCheckin();
   const q = norm($('search').value);
   $('tb-reg').innerHTML = sorted.filter(g => match(g, q)).map((g, i, a) =>
     '<tr><td>' + (a.length - i) + '</td><td><b>' + esc(g.name) + '</b></td><td>' + esc(g.company) + '</td><td>' + fmt(g.at) + '</td></tr>'
@@ -1156,6 +1405,7 @@ function render() {
     '</td></tr>'
   ).join('') || '<tr><td colspan="4" style="color:var(--mu)">No guests yet.</td></tr>';
 
+  if (role === 'admin') renderRosterSetup();
   renderRaffle();
 }
 
@@ -1540,6 +1790,162 @@ $('ssave').onclick = async () => {
   applyCfg();
   say('smsg', 'Credentials & setup saved successfully.', 'good');
 };
+
+/* ================== MASTER LIST UPLOAD (CSV / EXCEL) ================== */
+function parseCSV(text) {
+  const s = String(text || '').replace(/^\uFEFF/, '');
+  const rows = [];
+  let row = [], cell = '', inQ = false;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (inQ) {
+      if (ch === '"') {
+        if (s[i + 1] === '"') { cell += '"'; i++; }
+        else inQ = false;
+      } else {
+        cell += ch;
+      }
+    } else {
+      if (ch === '"') inQ = true;
+      else if (ch === ',') { row.push(cell); cell = ''; }
+      else if (ch === '\r') {
+        if (s[i + 1] === '\n') i++;
+        row.push(cell); rows.push(row); row = []; cell = '';
+      } else if (ch === '\n') {
+        row.push(cell); rows.push(row); row = []; cell = '';
+      } else {
+        cell += ch;
+      }
+    }
+  }
+  if (cell.length > 0 || row.length > 0) {
+    row.push(cell);
+    rows.push(row);
+  }
+  return rows;
+}
+
+function parseRosterRows(rawRows) {
+  const rows = (rawRows || [])
+    .map(r => (Array.isArray(r) ? r : []).map(c => cleanStr(c)))
+    .filter(r => r.some(Boolean));
+  if (!rows.length) return { entries: [], skipped: 0 };
+
+  const hdr = rows[0].map(h => norm(h));
+  const findCol = (exact, partials) => {
+    let idx = hdr.findIndex(h => exact.includes(h));
+    if (idx < 0 && partials) idx = hdr.findIndex(h => partials.some(p => h.includes(p)));
+    return idx;
+  };
+
+  let nameIdx = findCol(['name', 'full name', 'fullname', 'guest', 'guest name', 'employee', 'employee name', 'attendee', 'participant', 'pangalan'], ['full name', 'guest name', 'employee name']);
+  const firstIdx = findCol(['first name', 'firstname', 'first', 'given name']);
+  const midIdx = findCol(['middle name', 'middlename', 'middle', 'mi', 'm.i.']);
+  const lastIdx = findCol(['last name', 'lastname', 'last', 'surname', 'family name']);
+  let coIdx = findCol(['company', 'company / affiliation', 'company/affiliation', 'affiliation', 'organization', 'org', 'department', 'dept', 'agency', 'supplier', 'client', 'firm'], ['company', 'affiliation']);
+
+  const hasHeader = coIdx >= 0 && (nameIdx >= 0 || firstIdx >= 0 || lastIdx >= 0);
+  const startRow = hasHeader ? 1 : 0;
+  if (!hasHeader) {
+    nameIdx = 0;
+    coIdx = 1;
+  }
+
+  const seen = new Set();
+  const entries = [];
+  let skipped = 0;
+
+  for (let i = startRow; i < rows.length; i++) {
+    const r = rows[i];
+    let name = '';
+    if (nameIdx >= 0 && r[nameIdx]) {
+      name = r[nameIdx];
+    } else if (firstIdx >= 0 || lastIdx >= 0) {
+      name = [firstIdx >= 0 ? r[firstIdx] : '', midIdx >= 0 ? r[midIdx] : '', lastIdx >= 0 ? r[lastIdx] : '']
+        .filter(Boolean).join(' ');
+    }
+    const company = coIdx >= 0 ? (r[coIdx] || '') : '';
+    if (!name || !company) { skipped++; continue; }
+    const k = guestKey(name, company);
+    if (seen.has(k)) { skipped++; continue; }
+    seen.add(k);
+    entries.push({ name: cleanStr(name), company: cleanStr(company) });
+  }
+  return { entries, skipped };
+}
+
+async function parseRosterFile(file) {
+  const ext = (file.name.split('.').pop() || '').toLowerCase();
+  if (ext === 'csv' || file.type === 'text/csv') {
+    return parseRosterRows(parseCSV(await file.text()));
+  }
+  if (ext === 'xlsx' || ext === 'xls') {
+    if (!window.XLSX) throw new Error('Excel reader failed to load. Check your internet connection or save the file as .csv.');
+    const buf = await file.arrayBuffer();
+    const wb = window.XLSX.read(buf, { type: 'array' });
+    const firstSheet = wb.SheetNames[0];
+    if (!firstSheet) return { entries: [], skipped: 0 };
+    const rows = window.XLSX.utils.sheet_to_json(wb.Sheets[firstSheet], { header: 1, defval: '' });
+    return parseRosterRows(rows);
+  }
+  throw new Error('Unsupported file type. Please select a .xlsx, .xls, or .csv file.');
+}
+
+$('rosterUploadBtn').onclick = async () => {
+  const f = $('rosterFile').files[0];
+  if (!f) return say('rosterMsg', 'Please choose an Excel (.xlsx/.xls) or CSV file first.', 'err');
+  try {
+    const { entries, skipped } = await parseRosterFile(f);
+    if (!entries.length) {
+      return say('rosterMsg', 'No valid Name and Company rows found. Make sure your sheet has Name and Company columns.', 'err');
+    }
+    const replace = $('rosterReplace').checked;
+    let added = 0, dupes = skipped;
+    if (replace) {
+      roster = entries.map(e => ({ id: uid(), name: e.name, company: e.company }));
+      added = roster.length;
+    } else {
+      const existing = new Set(roster.map(r => guestKey(r.name, r.company)));
+      entries.forEach(e => {
+        const k = guestKey(e.name, e.company);
+        if (existing.has(k)) { dupes++; return; }
+        existing.add(k);
+        roster.push({ id: uid(), name: e.name, company: e.company });
+        added++;
+      });
+    }
+    $('rosterFile').value = '';
+    await saveRoster();
+    say('rosterMsg', '✅ Uploaded ' + added + ' guest' + (added === 1 ? '' : 's') +
+      (dupes ? ' (' + dupes + ' duplicate/blank row' + (dupes === 1 ? '' : 's') + ' skipped)' : '') +
+      '. Total in Master List: ' + roster.length + '.', 'good');
+  } catch (err) {
+    say('rosterMsg', err.message || 'Could not read file.', 'err');
+  }
+};
+
+$('rosterTplBtn').onclick = () => {
+  const sample = 'Name,Company\nJuan Dela Cruz,May Harvest Corporation\nMaria Santos,May Harvest Corporation\nPedro Reyes,ABC Trading Corp.\n';
+  const blob = new Blob([sample], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'Guest_List_Template.csv';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+};
+
+$('rosterClearBtn').onclick = () => ask(
+  'Clear master guest list',
+  'Enter the Admin PIN to clear all ' + roster.length + ' entries in the uploaded master list. Already registered guests will be kept.',
+  async () => {
+    roster = [];
+    await saveRoster();
+    say('rosterMsg', 'Master guest list cleared.', 'good');
+  }
+);
 
 /* ================== CSV EXPORT & RESET ================== */
 $('exp').onclick = () => {

@@ -16,6 +16,7 @@ function loadData() {
       const parsed = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
       return {
         guests: Array.isArray(parsed.guests) ? parsed.guests : [],
+        roster: Array.isArray(parsed.roster) ? parsed.roster : [],
         rounds: Array.isArray(parsed.rounds) ? parsed.rounds : [],
         cfg: parsed.cfg || {},
         live: parsed.live || null,
@@ -25,7 +26,7 @@ function loadData() {
   } catch (err) {
     console.error('Error reading data:', err);
   }
-  return { guests: [], rounds: [], cfg: {}, live: null, updated: Date.now() };
+  return { guests: [], roster: [], rounds: [], cfg: {}, live: null, updated: Date.now() };
 }
 
 function saveData(data) {
@@ -110,6 +111,7 @@ const server = http.createServer((req, res) => {
               parsed.guests.forEach(g => { if (g && g.id) map.set(g.id, g); });
               serverState.guests = Array.from(map.values());
             }
+            if (Array.isArray(parsed.roster)) serverState.roster = parsed.roster;
             if (Array.isArray(parsed.rounds)) serverState.rounds = parsed.rounds;
             if (parsed.cfg) serverState.cfg = Object.assign({}, serverState.cfg, parsed.cfg);
             if (parsed.live) serverState.live = parsed.live;
