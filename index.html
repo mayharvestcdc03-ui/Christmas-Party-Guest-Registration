@@ -272,13 +272,13 @@ body.nodraw #v-wall button[data-a=draw],body.nodraw #v-wall button.ord{display:n
       <div class="card" id="checkin-card">
         <div class="row" style="justify-content:space-between;margin-bottom:8px">
           <h2 style="margin:0">✅ Quick Attendance Check-In (By Company)</h2>
-          <button class="sec sm hide" id="co-clear" style="flex:0 0 auto">Clear filter</button>
+          <button class="sec sm hide" id="co-clear" style="flex:0 0 auto">← Back to all agencies</button>
         </div>
         <div id="roster-empty" class="msg" style="margin-top:6px">No master guest list uploaded yet. Admin can upload an Excel or CSV list under <b>Setup → Master Guest List Upload</b>.</div>
         <div id="roster-checkin" class="hide">
           <div class="row">
             <div>
-              <label for="co-search">Company / Affiliation</label>
+              <label for="co-search">Company / Agency</label>
               <input id="co-search" list="co-datalist" placeholder="Type or select a company…" autocomplete="off">
               <datalist id="co-datalist"></datalist>
             </div>
@@ -804,8 +804,9 @@ function applyRemoteData(data) {
   const localCount = guests.length;
   const serverRosterCount = Array.isArray(data.roster) ? data.roster.length : roster.length;
 
-  if (serverUpdated !== lastServerUpdated || serverCount !== localCount || serverRosterCount !== roster.length) {
-    lastServerUpdated = serverUpdated;
+  const isStaleRemote = serverUpdated > 0 && lastServerUpdated > 0 && serverUpdated < lastServerUpdated;
+  if (pushInFlight === 0 && !isStaleRemote && (serverUpdated > lastServerUpdated || serverUpdated !== lastServerUpdated || serverCount !== localCount || serverRosterCount !== roster.length)) {
+    lastServerUpdated = Math.max(lastServerUpdated, serverUpdated);
     const map = new Map();
     guests.forEach(g => { if (g && g.id) map.set(g.id, g); });
     data.guests.forEach(g => { if (g && g.id) map.set(g.id, g); });
@@ -814,7 +815,7 @@ function applyRemoteData(data) {
     if (Array.isArray(data.roster)) {
       roster = data.roster;
     }
-    if (pushInFlight === 0 && Array.isArray(data.rounds) && data.rounds.length) {
+    if (Array.isArray(data.rounds) && data.rounds.length) {
       rounds = data.rounds;
     }
     if (data.cfg && Object.keys(data.cfg).length) {
@@ -921,14 +922,17 @@ function updateSyncTags(label) {
 function serverPush(liveState) {
   pushChain = pushChain.catch(() => {}).then(async () => {
     pushInFlight++;
+    let synced = false;
     try {
+      const nowMs = Math.max(Date.now(), lastServerUpdated + 1);
+      lastServerUpdated = nowMs;
       const payload = {
         guests,
         roster,
         rounds,
         cfg,
         live: liveState !== undefined ? liveState : null,
-        updated: Date.now()
+        updated: nowMs
       };
 
       // Push to Supabase Cloud DB
@@ -940,19 +944,24 @@ function serverPush(liveState) {
             data: payload,
             updated_at: nowIso
           });
-          if (!error) lastServerUpdatedAt = nowIso;
+          if (!error) {
+            lastServerUpdatedAt = nowIso;
+            synced = true;
+          }
           updateSyncTags('● cloud sync');
         } catch(e) {}
       }
 
       // Also push to local server if available
       try {
-        await fetch(API_BASE + '/api/guest-data', {
+        const res = await fetch(API_BASE + '/api/guest-data', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload)
         });
+        if (res && res.ok) synced = true;
       } catch(e) {}
+      return synced;
     } finally {
       pushInFlight = Math.max(0, pushInFlight - 1);
     }
@@ -1053,8 +1062,8 @@ async function saveRoster() {
   persistStorage();
   notifyPeers();
   render();
-  serverPush();
-  return true;
+  const synced = await serverPush();
+  return synced;
 }
 
 /* ================== INITIALIZATION ================== */
@@ -1278,12 +1287,13 @@ function renderCheckin() {
   if ($('co-clear')) $('co-clear').classList.toggle('hide', !coQ && !nameQ);
 
   const matchingCos = coQ ? cs.filter(c => c.k.includes(coQ)) : cs;
-  const shownPills = matchingCos.slice(0, 24);
+  const shownPills = matchingCos.slice(0, 100);
   if ($('co-pills')) {
-    $('co-pills').innerHTML = shownPills.map(c =>
+    const backBtn = (coQ || nameQ) ? '<button type="button" class="sec sm" data-a="back-co">← Back to all agencies</button>' : '';
+    $('co-pills').innerHTML = backBtn + shownPills.map(c =>
       '<button type="button" class="co-pill' + (coQ === c.k ? ' on' : '') + '" data-co="' + esc(c.name) + '">' +
       esc(c.name) + ' <small>(' + c.present + '/' + c.total + ')</small></button>'
-    ).join('') + (matchingCos.length > 24 ? '<span style="color:var(--mu);font-size:.82rem;align-self:center">+' + (matchingCos.length - 24) + ' more — type to filter</span>' : '');
+    ).join('') + (matchingCos.length > 100 ? '<span style="color:var(--mu);font-size:.82rem;align-self:center">+' + (matchingCos.length - 100) + ' more — type to filter</span>' : '');
   }
 
   if (!coQ && !nameQ) {
@@ -1308,7 +1318,8 @@ function renderCheckin() {
   const presentCount = filtered.filter(r => guestMap.has(guestKey(r.name, r.company))).length;
   if ($('checkin-bar')) {
     $('checkin-bar').innerHTML = '<span>Showing <b>' + filtered.length + '</b> guest' + (filtered.length === 1 ? '' : 's') +
-      ' · <b>' + presentCount + '</b> present, <b>' + (filtered.length - presentCount) + '</b> waiting</span>';
+      ' · <b>' + presentCount + '</b> present, <b>' + (filtered.length - presentCount) + '</b> waiting</span>' +
+      '<button type="button" class="sec sm" data-a="back-co">← Back to all agencies</button>';
   }
 
   if ($('tb-checkin')) {
@@ -1349,21 +1360,32 @@ function renderRosterSetup() {
   ).join('') + (cs.length > 30 ? '<span class="chip">+' + (cs.length - 30) + ' more</span>' : '');
 }
 
-$('co-search').oninput = renderCheckin;
-$('roster-name-search').oninput = renderCheckin;
-$('co-clear').onclick = () => {
+function clearCompanyFilter() {
   $('co-search').value = '';
   $('roster-name-search').value = '';
   $('cmsg').innerHTML = '';
   renderCheckin();
   $('co-search').focus();
-};
+}
+
+$('co-search').oninput = renderCheckin;
+$('roster-name-search').oninput = renderCheckin;
+$('co-clear').onclick = clearCompanyFilter;
 $('co-pills').onclick = e => {
+  if (e.target.closest('button[data-a="back-co"]')) {
+    clearCompanyFilter();
+    return;
+  }
   const b = e.target.closest('button[data-co]');
   if (!b) return;
   $('co-search').value = norm($('co-search').value) === norm(b.dataset.co) ? '' : b.dataset.co;
   renderCheckin();
 };
+if ($('checkin-bar')) {
+  $('checkin-bar').onclick = e => {
+    if (e.target.closest('button[data-a="back-co"]')) clearCompanyFilter();
+  };
+}
 $('tb-checkin').onclick = async e => {
   const b = e.target.closest('button');
   if (!b) return;
@@ -1886,22 +1908,39 @@ function parseRosterRows(rawRows) {
     .filter(r => r.some(Boolean));
   if (!rows.length) return { entries: [], skipped: 0 };
 
-  const hdr = rows[0].map(h => norm(h));
-  const findCol = (exact, partials) => {
+  const NAME_EXACT = ['name', 'full name', 'fullname', 'guest', 'guests', 'guest name', 'employee', 'employee name', 'attendee', 'participant', 'participants', 'visitor', 'vip', 'pax', 'pangalan'];
+  const NAME_PARTIAL = ['full name', 'guest name', 'employee name', 'name'];
+  const CO_EXACT = ['company', 'company / affiliation', 'company/affiliation', 'company / agency', 'company/agency', 'affiliation', 'organization', 'org', 'department', 'dept', 'agency', 'supplier', 'client', 'firm', 'office', 'group', 'category', 'entity'];
+  const CO_PARTIAL = ['company', 'agency', 'affiliation'];
+
+  const findColInHdr = (hdr, exact, partials) => {
     let idx = hdr.findIndex(h => exact.includes(h));
     if (idx < 0 && partials) idx = hdr.findIndex(h => partials.some(p => h.includes(p)));
     return idx;
   };
 
-  let nameIdx = findCol(['name', 'full name', 'fullname', 'guest', 'guest name', 'employee', 'employee name', 'attendee', 'participant', 'pangalan'], ['full name', 'guest name', 'employee name']);
-  const firstIdx = findCol(['first name', 'firstname', 'first', 'given name']);
-  const midIdx = findCol(['middle name', 'middlename', 'middle', 'mi', 'm.i.']);
-  const lastIdx = findCol(['last name', 'lastname', 'last', 'surname', 'family name']);
-  let coIdx = findCol(['company', 'company / affiliation', 'company/affiliation', 'affiliation', 'organization', 'org', 'department', 'dept', 'agency', 'supplier', 'client', 'firm'], ['company', 'affiliation']);
+  let nameIdx = -1, firstIdx = -1, midIdx = -1, lastIdx = -1, coIdx = -1, startRow = 0;
+  for (let rIdx = 0; rIdx < Math.min(rows.length, 10); rIdx++) {
+    const hdr = rows[rIdx].map(h => norm(h));
+    const nIdx = findColInHdr(hdr, NAME_EXACT, NAME_PARTIAL);
+    const fIdx = findColInHdr(hdr, ['first name', 'firstname', 'first', 'given name']);
+    const mIdx = findColInHdr(hdr, ['middle name', 'middlename', 'middle', 'mi', 'm.i.']);
+    const lIdx = findColInHdr(hdr, ['last name', 'lastname', 'last', 'surname', 'family name']);
+    const cIdx = findColInHdr(hdr, CO_EXACT, CO_PARTIAL);
+    const hasNameHdr = nIdx >= 0 || fIdx >= 0 || lIdx >= 0;
+    const hasCoHdr = cIdx >= 0;
+    if ((hasNameHdr && hasCoHdr) || hasCoHdr || hasNameHdr) {
+      nameIdx = hasNameHdr ? nIdx : (cIdx === 0 ? 1 : 0);
+      firstIdx = fIdx;
+      midIdx = mIdx;
+      lastIdx = lIdx;
+      coIdx = hasCoHdr ? cIdx : (nIdx === 0 ? 1 : 0);
+      startRow = rIdx + 1;
+      break;
+    }
+  }
 
-  const hasHeader = coIdx >= 0 && (nameIdx >= 0 || firstIdx >= 0 || lastIdx >= 0);
-  const startRow = hasHeader ? 1 : 0;
-  if (!hasHeader) {
+  if (startRow === 0 && nameIdx < 0 && coIdx < 0) {
     nameIdx = 0;
     coIdx = 1;
   }
@@ -1920,7 +1959,11 @@ function parseRosterRows(rawRows) {
         .filter(Boolean).join(' ');
     }
     const company = coIdx >= 0 ? (r[coIdx] || '') : '';
-    if (!name || !company) { skipped++; continue; }
+    const nName = norm(name), nCo = norm(company);
+    if (!name || !company || nCo === 'company' || nCo === 'agency' || nName === 'name' || nName === 'full name') {
+      skipped++;
+      continue;
+    }
     const k = guestKey(name, company);
     if (seen.has(k)) { skipped++; continue; }
     seen.add(k);
@@ -1938,17 +1981,25 @@ async function parseRosterFile(file) {
     if (!window.XLSX) throw new Error('Excel reader failed to load. Check your internet connection or save the file as .csv.');
     const buf = await file.arrayBuffer();
     const wb = window.XLSX.read(buf, { type: 'array' });
-    const firstSheet = wb.SheetNames[0];
-    if (!firstSheet) return { entries: [], skipped: 0 };
-    const rows = window.XLSX.utils.sheet_to_json(wb.Sheets[firstSheet], { header: 1, defval: '' });
-    return parseRosterRows(rows);
+    let firstParsed = { entries: [], skipped: 0 };
+    for (let sIdx = 0; sIdx < wb.SheetNames.length; sIdx++) {
+      const sheetName = wb.SheetNames[sIdx];
+      const rows = window.XLSX.utils.sheet_to_json(wb.Sheets[sheetName], { header: 1, defval: '' });
+      const parsed = parseRosterRows(rows);
+      if (sIdx === 0) firstParsed = parsed;
+      if (parsed.entries.length > 0) return parsed;
+    }
+    return firstParsed;
   }
   throw new Error('Unsupported file type. Please select a .xlsx, .xls, or .csv file.');
 }
 
 $('rosterUploadBtn').onclick = async () => {
+  const btn = $('rosterUploadBtn');
   const f = $('rosterFile').files[0];
   if (!f) return say('rosterMsg', 'Please choose an Excel (.xlsx/.xls) or CSV file first.', 'err');
+  btn.disabled = true;
+  btn.textContent = '⏳ Uploading & syncing…';
   try {
     const { entries, skipped } = await parseRosterFile(f);
     if (!entries.length) {
@@ -1970,12 +2021,21 @@ $('rosterUploadBtn').onclick = async () => {
       });
     }
     $('rosterFile').value = '';
-    await saveRoster();
-    say('rosterMsg', '✅ Uploaded ' + added + ' guest' + (added === 1 ? '' : 's') +
-      (dupes ? ' (' + dupes + ' duplicate/blank row' + (dupes === 1 ? '' : 's') + ' skipped)' : '') +
-      '. Total in Master List: ' + roster.length + '.', 'good');
+    if ($('co-search')) $('co-search').value = '';
+    if ($('roster-name-search')) $('roster-name-search').value = '';
+    const synced = await saveRoster();
+    if (added === 0 && !replace && dupes > 0) {
+      say('rosterMsg', 'ℹ️ All ' + entries.length + ' row(s) already exist in the Master List (0 new added). Tick "Replace existing master list" above if you want to overwrite it.', 'err');
+    } else {
+      say('rosterMsg', '✅ Uploaded ' + added + ' guest' + (added === 1 ? '' : 's') +
+        (dupes ? ' (' + dupes + ' duplicate/blank row' + (dupes === 1 ? '' : 's') + ' skipped)' : '') +
+        '. Total in Master List: ' + roster.length + (synced ? ' · Synced to cloud' : ' · ⚠️ Saved locally only — check internet and try again'), synced ? 'good' : 'err');
+    }
   } catch (err) {
     say('rosterMsg', err.message || 'Could not read file.', 'err');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '📤 Upload Master List';
   }
 };
 
